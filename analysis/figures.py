@@ -111,15 +111,20 @@ def fig_samplesize():
 def fig_noise():
     q = pd.read_csv(os.path.join(T, "noise_kernel_quality.csv"))
     n = pd.read_csv(os.path.join(T, "noise.csv"))
+    # The leftmost point is the same fold repeated with exact probabilities, so that the
+    # shot-only ordering of the families can be read against a noiseless reference.
+    rf = pd.read_csv(os.path.join(T, "noise_exact_refit.csv"))
     lv = ["shots", "low", "medium", "high"]
-    lvl = ["Shots\nonly", "Low", "Medium", "High"]
+    lvl = ["Exact", "Shots only", "Low", "Medium", "High"]
+    fam_key = {"QSVM": "qsvm", "QGPC": "qgpc", "VQC": "vqc"}
     mk = {"RX": "o", "Pauli-Z": "s", "Hadamard": "^", "Strongly Entangling": "D", "VQE": "v", "Angle Encoding": "P"}
     fig, axes = plt.subplots(1, 4, figsize=(7.2, 2.4))
     ax = axes[0]
     for m in MAP_ORDER:
         d = q[q["map"] == m].set_index("level").loc[lv]
-        ax.plot(range(4), d.mean_diag, "-", marker=mk[m], color=MAP_COL[m], ms=4, mec="white", mew=0.5,
-                label=MAP_LAB[m])
+        # exact statevector probabilities give k(x,x) = 1 by construction
+        ax.plot(range(5), [1.0] + list(d.mean_diag), "-", marker=mk[m], color=MAP_COL[m], ms=4,
+                mec="white", mew=0.5, label=MAP_LAB[m])
     ax.set_title("(a) Kernel self-overlap", loc="left")
     ax.set_ylabel(r"Mean $k(x,x)$")
     ax.set_ylim(-0.02, 1.05)
@@ -127,14 +132,19 @@ def fig_noise():
         ax = axes[i + 1]
         for m in MAP_ORDER:
             d = n[(n.family == fam) & (n["map"] == m)].groupby("level")[P].mean().loc[lv]
-            ax.plot(range(4), d.values, "-", marker=mk[m], color=MAP_COL[m], ms=4, mec="white", mew=0.5)
+            e = rf[(rf.model == fam_key[fam]) & (rf["map"] == m)].ba_exact.mean()
+            ax.plot(range(5), [e] + list(d.values), "-", marker=mk[m], color=MAP_COL[m], ms=4,
+                    mec="white", mew=0.5)
         ax.set_title(f"({'bcd'[i]}) {fam}", loc="left")
         if i == 0:
             ax.set_ylabel("Balanced accuracy")
         ax.set_ylim(0.45, 0.9)
     for ax in axes:
-        ax.set_xticks(range(4))
-        ax.set_xticklabels(lvl)
+        ax.set_xticks(range(5))
+        # five ticks in a narrow panel: rotate so that the labels do not collide
+        ax.set_xticklabels(lvl, rotation=45, ha="right", fontsize=6.5)
+        # the exact point is a noiseless reference, not a noise level
+        ax.axvline(0.5, color="0.75", lw=0.6, ls=":", zorder=0)
         ax.set_xlabel("Noise level")
     h, l = axes[0].get_legend_handles_labels()
     fig.tight_layout()
