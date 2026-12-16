@@ -205,6 +205,134 @@ put("rtCvdQsvm", f"{rt[(rt.dataset == 'cvd') & (rt.family == 'QSVM')].fit_second
 put("rtCvdCl", f"{rt[(rt.dataset == 'cvd') & (rt.family == 'Classical')].fit_seconds.iloc[0]:.1f}")
 au = K["audit"]
 put("auditCvdClean", f"{au['cvd_clean']:,}")
+# ------------------------------------------- noise suite: shots against exact probabilities
+# The three maps that carry the VQC result in the noise suite.
+_THREE = ("Angle Encoding", "Pauli-Z", "Strongly Entangling")
+_nz = pd.read_csv(os.path.join(T, "noise.csv"))
+_ns = _nz[_nz.level == "shots"]
+_FAMKEY = {"QSVM": "Qsvm", "QGPC": "Qgpc", "VQC": "Vqc"}
+for _fam, _tag in _FAMKEY.items():
+    _g = _ns[(_ns.family == _fam) & (_ns["map"].isin(_THREE))][P]
+    put("noiseThree" + _tag + "Shots", f"{100 * _g.mean():.1f}")
+# the best single kernel map at the shots level, pooled over both cohorts
+_km = _ns[_ns.family.isin(("QSVM", "QGPC"))].groupby(["family", "map"])[P].mean()
+put("noiseKernelBestShots", f"{100 * _km.max():.1f}")
+_rf = pd.read_csv(os.path.join(T, "noise_exact_refit.csv"))
+_RFKEY = {"qsvm": "Qsvm", "qgpc": "Qgpc", "vqc": "Vqc"}
+for _m, _tag in _RFKEY.items():
+    _three = _rf[(_rf.model == _m) & (_rf["map"].isin(_THREE))].ba_exact
+    _all = _rf[_rf.model == _m].ba_exact
+    put("refitThree" + _tag, f"{100 * _three.mean():.1f}")
+    put("refitAll" + _tag, f"{100 * _all.mean():.1f}")
+# what the shots level costs each family over the three maps
+_kl = []
+for _fam, _m in (("QSVM", "qsvm"), ("QGPC", "qgpc")):
+    _kl.append(100 * (_rf[(_rf.model == _m) & (_rf["map"].isin(_THREE))].ba_exact.mean()
+                      - _ns[(_ns.family == _fam) & (_ns["map"].isin(_THREE))][P].mean()))
+put("refitKernelCostMin", f"{min(_kl):.1f}")
+put("refitKernelCostMax", f"{max(_kl):.1f}")
+put("refitVqcCost", f"{100 * (_rf[(_rf.model == 'vqc') & (_rf['map'].isin(_THREE))].ba_exact.mean() - _ns[(_ns.family == 'VQC') & (_ns['map'].isin(_THREE))][P].mean()):.1f}")
+_tv = {_m: 100 * _rf[(_rf.model == _m) & (_rf["map"].isin(_THREE))].ba_exact.mean()
+       for _m in ("qsvm", "qgpc", "vqc")}
+put("refitThreeSpread", f"{max(_tv.values()) - min(_tv.values()):.1f}")
+# fall from exact probabilities to the high noise level, averaged over all six maps
+_nh = _nz[_nz.level == "high"]
+for _fam, _m in (("QSVM", "qsvm"), ("QGPC", "qgpc"), ("VQC", "vqc")):
+    _d = 100 * (_rf[_rf.model == _m].ba_exact.mean() - _nh[_nh.family == _fam][P].mean())
+    put("noiseExactToHigh" + _FAMKEY[_fam], f"{_d:.1f}")
+# ------------------------------------------- primal against kernel form of the QSVM
+_pk = pd.read_csv(os.path.join(T, "primal_vs_kernel.csv"))
+put("pkNConfig", str(len(_pk)))
+put("pkAgreeMin", f"{100 * _pk.agree.min():.1f}")
+put("pkAgreeMean", f"{100 * _pk.agree.mean():.1f}")
+put("pkCorrMin", f"{_pk['corr'].min():.4f}")
+# order of magnitude of the identity residual, as a math-mode power of ten
+_pk_exp = int(f"{_pk.resid.max():e}".split("e")[1])
+put("pkResidMax", "$10^{" + str(_pk_exp) + "}$")
+put("pkDbaMax", f"{100 * _pk.d_ba.abs().max():.1f}")
+put("pkCapped", str(int((~_pk.converged).sum())))
+put("pkNTrain", f"{int(_pk.n_train.iloc[0]):,}")
+put("pkNTest", f"{int(_pk.n_test.iloc[0]):,}")
+
+# ------------------------------------------- external-validation bootstrap (test records)
+_eb = pd.read_csv(os.path.join(T, "external_bootstrap.csv"))
+_ed = pd.read_csv(os.path.join(T, "external_bootstrap_diffs.csv"))
+put("extBootB", f"{int(_eb.B_retained.iloc[0]):,}")
+
+
+def _ci(direction, model, stem):
+    _r = _eb[(_eb.direction == direction) & (_eb.model == model)].iloc[0]
+    put(stem + "Lo", f"{_r.ci_low:.1f}")
+    put(stem + "Hi", f"{_r.ci_high:.1f}")
+
+
+def _diff(direction, role, stem):
+    _r = _ed[(_ed.direction == direction) & (_ed.role == role)].iloc[0]
+    put(stem, f"{_r['diff']:.1f}")
+    put(stem + "Lo", f"{_r.ci_low:.1f}")
+    put(stem + "Hi", f"{_r.ci_high:.1f}")
+    put(stem + "Frac", f"{100 * _r.frac_positive:.0f}")
+
+
+_ci("CHD -> HDC-ext", "VQC-Pauli-Z", "extChdToHdcBestCi")
+_ci("CHD -> HDC-ext", "LR", "extChdToHdcBestClCi")
+_ci("CHD -> HDC-ext", "QSVM-RX", "extChdToHdcBestQsvmCi")
+_ci("HDC-ext -> CHD", "LR", "extHdcToChdBestCi")
+_ci("HDC-ext -> CHD", "QGPC-RX", "extHdcToChdBestQCi")
+_diff("CHD -> HDC-ext", "main: best overall minus best classical", "extChdToHdcDiff")
+_diff("HDC-ext -> CHD", "main: LR minus best quantum (QGPC-RX)", "extHdcToChdDiff")
+_diff("CHD -> HDC-ext", "best QSVM minus LR", "extChdToHdcQsvmDiff")
+put("extNModels", f"{int((_eb.direction == 'CHD -> HDC-ext').sum())}")
+
+
+def _seeds(direction, model, stem):
+    _r = _eb[(_eb.direction == direction) & (_eb.model == model)].iloc[0]
+    put(stem + "SeedLo", f"{_r.seed_min:.1f}")
+    put(stem + "SeedHi", f"{_r.seed_max:.1f}")
+    put(stem + "Rank", f"{int(_r['rank'])}")
+
+
+_seeds("CHD -> HDC-ext", "VQC-Pauli-Z", "extChdToHdcBest")
+_seeds("CHD -> HDC-ext", "LR", "extChdToHdcBestCl")
+_seeds("HDC-ext -> CHD", "VQC-Pauli-Z", "extHdcToChdVqcPz")
+# ------------------------------------------- near-classical regime of the strong kernels
+# The four maps that perform best (RX, Pauli-Z, Strongly Entangling, Angle Encoding) select
+# small bandwidths. At those bandwidths the kernel concentrates, the spectrum collapses onto
+# one direction and the Gram matrix loses rank. The two weak maps (Hadamard, ZZ/VQE) do not.
+_NEAR = ("RX", "Pauli-Z", "Strongly Entangling", "Angle Encoding")
+_dvp = pd.read_csv(os.path.join(T, "diagnostics_vs_performance.csv"))
+_dvp = _dvp[_dvp.family == "QSVM"]
+_dg = pd.read_csv(os.path.join(T, "diagnostics.csv"))
+_DSMAP = {"chd": "chd", "hdc_ext": "hdc_ext", "cvd": "cvd_n2000_s0"}
+_rank = []
+for _, _r in _dvp.iterrows():
+    _m = _dg[(_dg.dataset == _DSMAP[_r.dataset]) & (_dg.model == _r["map"])
+             & (abs(_dg.bandwidth.astype(float) - float(_r["lambda"])) < 1e-9)]
+    _rank.append(float(_m.numerical_rank.iloc[0]) if len(_m) else float("nan"))
+_dvp = _dvp.assign(numerical_rank=_rank)
+_small = _dvp[_dvp.dataset.isin(("chd", "hdc_ext"))]
+_sn = _small[_small["map"].isin(_NEAR)]
+_sw = _small[~_small["map"].isin(_NEAR)]
+put("nearKbarMin", f"{_sn.offdiag_mean.min():.2f}")
+put("nearKbarMax", f"{_sn.offdiag_mean.max():.2f}")
+put("nearDeffMin", f"{_sn.eff_dim.min():.2f}")
+put("nearDeffMax", f"{_sn.eff_dim.max():.2f}")
+put("nearGMin", f"{_sn.geometric_difference.min():.1f}")
+put("nearGMax", f"{_sn.geometric_difference.max():.1f}")
+put("weakKbarMin", f"{_sw.offdiag_mean.min():.2f}")
+put("weakKbarMax", f"{_sw.offdiag_mean.max():.2f}")
+put("weakDeffMin", f"{_sw.eff_dim.min():.1f}")
+put("weakDeffMax", f"{_sw.eff_dim.max():.1f}")
+put("weakGMin", f"{_sw.geometric_difference.min():.1f}")
+put("weakGMax", f"{_sw.geometric_difference.max():.1f}")
+_cn = _dvp[(_dvp.dataset == "chd") & (_dvp["map"].isin(_NEAR))]
+put("nearRankChdMin", f"{_cn.numerical_rank.min():.0f}")
+put("nearRankChdMax", f"{_cn.numerical_rank.max():.0f}")
+put("nearRankChdN", f"{_dvp[(_dvp.dataset == 'chd') & (~_dvp['map'].isin(_NEAR))].numerical_rank.max():.0f}")
+_vn = _dvp[(_dvp.dataset == "cvd") & (_dvp["map"].isin(_NEAR))]
+put("nearKbarCvdMin", f"{_vn.offdiag_mean.min():.2f}")
+put("nearKbarCvdMax", f"{_vn.offdiag_mean.max():.2f}")
+put("nearDeffCvdMax", f"{_vn.eff_dim.max():.1f}")
 
 with open(os.path.join(MS, "results_macros.tex"), "w", encoding="utf-8", newline="\n") as f:
     f.write("% Auto-generated by analysis/write_latex_macros.py from results/key_numbers.json -- do not edit.\n")

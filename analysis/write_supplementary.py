@@ -69,36 +69,53 @@ out.append(r"\bottomrule" + "\n" + r"\end{longtable}}")
 # ---------------------------------------------------------------- S3 external validation
 e = pd.read_csv(os.path.join(T, "external_validation.csv"))
 piv = e.pivot_table(index=["label", "family"], columns="dataset", values=[P, "sensitivity", "specificity"]).reset_index()
+eb = pd.read_csv(os.path.join(T, "external_bootstrap.csv"))
+_B = int(eb.B_retained.iloc[0])
+_ci = {(r.direction, r.model): (r.ci_low, r.ci_high) for r in eb.itertuples()}
+
+
+def _civ(direction, label):
+    lo, hi = _ci[(direction, label)]
+    return f"[{lo:.1f}, {hi:.1f}]"
+
+
 out.append(r"""\section*{Table S3. External validation}
-Models trained on one cohort with the 11 shared features and tested on the other (mean over 5 model seeds). Each direction has one train--test split, so no significance test applies.
+Models trained on one cohort with the 11 shared features and tested on the other (mean over 5 model seeds). Each direction has one train--test split. The bracketed range is the 95\% percentile interval of a bootstrap over the test records, with """ + f"{_B:,}" + r""" replicates that are shared by every model. The interval covers the sampling of the test records only. It covers neither the training data nor the selection of the best model.
 {\scriptsize
 \begin{longtable}{llrrrrrr}
 \toprule
  & & \multicolumn{3}{c}{CHD $\rightarrow$ HDC-ext} & \multicolumn{3}{c}{HDC-ext $\rightarrow$ CHD} \\
-Model & Family & Bal.\ acc. & Sens. & Spec. & Bal.\ acc. & Sens. & Spec. \\ \midrule\endhead""")
+Model & Family & Bal.\ acc. [95\% interval] & Sens. & Spec. & Bal.\ acc. [95\% interval] & Sens. & Spec. \\ \midrule\endhead""")
 piv = piv.sort_values((P, "common_chd"), ascending=False)
 for _, r in piv.iterrows():
-    out.append(f"{esc(r[('label', '')])} & {r[('family', '')]} & {100*r[(P, 'common_chd')]:.1f} & "
+    _lab = r[('label', '')]
+    out.append(f"{esc(_lab)} & {r[('family', '')]} & "
+               f"{100*r[(P, 'common_chd')]:.1f} {_civ('CHD -> HDC-ext', _lab)} & "
                f"{r[('sensitivity', 'common_chd')]:.3f} & {r[('specificity', 'common_chd')]:.3f} & "
-               f"{100*r[(P, 'common_hdc_ext')]:.1f} & {r[('sensitivity', 'common_hdc_ext')]:.3f} & "
+               f"{100*r[(P, 'common_hdc_ext')]:.1f} {_civ('HDC-ext -> CHD', _lab)} & "
+               f"{r[('sensitivity', 'common_hdc_ext')]:.3f} & "
                f"{r[('specificity', 'common_hdc_ext')]:.3f} \\\\")
 out.append(r"\bottomrule" + "\n" + r"\end{longtable}}")
 
 # ---------------------------------------------------------------- S4 noise
 n = pd.read_csv(os.path.join(T, "noise.csv"))
 lv = ["shots", "low", "medium", "high"]
+rf = pd.read_csv(os.path.join(T, "noise_exact_refit.csv"))
+rf_mean = rf.groupby(["model", "map"]).ba_exact.mean()
+_RFFAM = {"QSVM": "qsvm", "QGPC": "qgpc", "VQC": "vqc"}
 out.append(r"""\section*{Table S4. Simulated hardware noise per feature map}
-Balanced accuracy (\%), mean over CHD and HDC-ext and 5 folds. CX: CNOT gates of the transpiled fidelity circuit (linear coupling). $k(x,x)$: mean self-overlap of the noisy kernel at medium noise, which applies to the kernel models only.
+Balanced accuracy (\%), mean over CHD and HDC-ext and 5 folds. Exact: the same folds and the same selected hyper-parameters with exact probabilities, from \texttt{analysis/noise\_exact\_refit.py}. The step from Exact to Shots only costs the kernel models about 3~pp, because every kernel entry is drawn from 2,048 shots and the training Gram matrix is then repaired, whereas the VQC samples only its class probability. CX: CNOT gates of the transpiled fidelity circuit (linear coupling). $k(x,x)$: mean self-overlap of the noisy kernel at medium noise, which applies to the kernel models only.
 {\scriptsize
-\begin{longtable}{llrrrrrr}
-\toprule Family & Map & Shots only & Low & Medium & High & CX & $k(x,x)$ \\ \midrule\endhead""")
+\begin{longtable}{llrrrrrrr}
+\toprule Family & Map & Exact & Shots only & Low & Medium & High & CX & $k(x,x)$ \\ \midrule\endhead""")
 q = n[n.family == "QSVM"].groupby(["map", "level"])[["mean_diag", "cx"]].mean()
 for fam in ("QSVM", "QGPC", "VQC"):
     for m in ["RX", "Pauli-Z", "Hadamard", "Strongly Entangling", "VQE", "Angle Encoding"]:
         g = n[(n.family == fam) & (n["map"] == m)].groupby("level")[P].mean()
         cx = q.loc[(m, "medium"), "cx"]
         dg = q.loc[(m, "medium"), "mean_diag"]
-        out.append(f"{fam} & {esc(m)} & " + " & ".join(f"{100*g[l]:.1f}" for l in lv) + f" & {cx:.0f} & {dg:.2f} \\\\")
+        ex = 100 * rf_mean.loc[(_RFFAM[fam], m)]
+        out.append(f"{fam} & {esc(m)} & {ex:.1f} & " + " & ".join(f"{100*g[l]:.1f}" for l in lv) + f" & {cx:.0f} & {dg:.2f} \\\\")
 out.append(r"\bottomrule" + "\n" + r"\end{longtable}}")
 
 # ---------------------------------------------------------------- S5 ablation

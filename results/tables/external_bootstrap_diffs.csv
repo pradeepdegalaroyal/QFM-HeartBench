@@ -1,0 +1,7 @@
+direction,model_a,model_b,diff,ci_low,ci_high,frac_positive,B_retained,role
+CHD -> HDC-ext,VQC-Pauli-Z,LR,1.5041,-0.4703,3.6499,0.9306,5000,main: best overall minus best classical
+CHD -> HDC-ext,QSVM-RX,LR,-0.5827,-1.7555,0.5558,0.1628,5000,best QSVM minus LR
+CHD -> HDC-ext,QGPC-Angle Encoding,LR,-1.0705,-2.5067,0.3066,0.0676,5000,best QGPC minus LR
+HDC-ext -> CHD,LR,QGPC-RX,0.6207,-1.6316,2.8936,0.7,5000,main: LR minus best quantum (QGPC-RX)
+HDC-ext -> CHD,QSVM-Pauli-Z,LR,-1.4647,-3.3885,0.475,0.0742,5000,best QSVM minus LR
+HDC-ext -> CHD,QGPC-RX,LR,-0.6207,-2.8936,1.6316,0.2994,5000,best QGPC minus LR
